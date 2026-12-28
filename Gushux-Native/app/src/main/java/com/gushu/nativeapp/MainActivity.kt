@@ -235,7 +235,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  }
  LaunchedEffect(chat.id, listState) {
   snapshotFlow { listState.firstVisibleItemIndex }.collect { firstVisible ->
-   if (historyInitialized && firstVisible <= 1 && messages.isNotEmpty() && hasMoreOlder && !loadingOlder) {
+   if (historyInitialized && initialScrollDone && firstVisible <= 1 && messages.isNotEmpty() && hasMoreOlder && !loadingOlder) {
     val oldest = messages.first().createdAt
     loadingOlder = true
     try {
