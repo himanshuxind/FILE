@@ -1,3 +1,5 @@
+import java.net.URL
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -68,7 +70,7 @@ tasks.register("downloadGushuxFonts") {
         )
         downloads.forEach { (destination, source) ->
             if (!destination.exists() || destination.length() == 0L) {
-                val connection = java.net.URL(source).openConnection()
+                val connection = URL(source).openConnection()
                 connection.setRequestProperty("User-Agent", "Gushux-Android-Build")
                 connection.getInputStream().use { input ->
                     destination.outputStream().use { output -> input.copyTo(output) }
