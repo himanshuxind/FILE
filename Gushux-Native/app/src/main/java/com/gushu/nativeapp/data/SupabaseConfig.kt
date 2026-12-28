@@ -1,12 +1,9 @@
 package com.gushu.nativeapp.data
 
 /**
- * Fill these two values with the same Supabase project used by the Gushux website.
- *
- * SUPABASE_URL: https://YOUR_PROJECT_REF.supabase.co
- * SUPABASE_PUBLISHABLE_KEY: the project's publishable/anon key.
- *
- * Never put a service_role key in an Android app. APK contents can be inspected.
+ * Supabase project URL and publishable key. The publishable key is designed
+ * for client apps; database access must still be protected by correct RLS policies.
+ * Never place a service_role or secret key in this APK.
  */
 object SupabaseConfig {
     const val SUPABASE_URL = "https://sixmxaxsvtafvrjewitd.supabase.co"
@@ -14,6 +11,6 @@ object SupabaseConfig {
 
     val isConfigured: Boolean
         get() = SUPABASE_URL.startsWith("https://") &&
-            !SUPABASE_URL.contains("sixmxaxsvtafvrjewitd") &&
-            SUPABASE_PUBLISHABLE_KEY != "sb_publishable_bp3AwP-iK3beYY24XiPxwQ_iHET7lDn"
+            !SUPABASE_URL.contains("YOUR_PROJECT_REF") &&
+            !SUPABASE_PUBLISHABLE_KEY.contains("YOUR_SUPABASE")
 }
