@@ -150,6 +150,10 @@ class NativeChatRepository(context: Context) {
         error("Message delivery pending ($status): ${errorText(raw)}")
     }
 
+    fun saveDraft(conversationId: String, body: String) = cache.saveDraft(conversationId, body)
+    fun cachedDraft(conversationId: String): String? = cache.getDraft(conversationId)
+    fun clearDraft(conversationId: String) = cache.clearDraft(conversationId)
+
     fun cachedMessages(conversationId: String): List<NativeMessage> {
         val account = auth.currentSession()?.userId ?: return emptyList()
         return cache.messages(account, conversationId)
