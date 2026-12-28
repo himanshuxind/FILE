@@ -59,7 +59,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  MaterialTheme(colorScheme=darkColorScheme(background=Ink,surface=Panel,surfaceVariant=Panel2,primary=Gold,onBackground=Color.White,onSurface=Color.White,onSurfaceVariant=Muted)){
   Surface(Modifier.fillMaxSize(),color=Ink){
    when(page){
-    Page.Auth->AuthScreen{page=Page.Inbox}
+    Page.Auth->AuthScreen{GushuxSyncWorker.schedule(context);page=Page.Inbox}
     Page.Inbox->InboxScreen(repo,{chosen=it;page=Page.Chat},{page=Page.Settings})
     Page.Chat->chosen?.let{ChatScreen(it,repo,auth.currentSession()?.userId.orEmpty()){page=Page.Inbox}}
     Page.Settings->SettingsScreen(dark,{dark=!dark},{auth.signOut();page=Page.Auth}){page=Page.Inbox}
