@@ -24,6 +24,8 @@ import com.gushu.nativeapp.data.SupabaseAuthRepository
 import com.gushu.nativeapp.data.NativeChatRepository
 import com.gushu.nativeapp.data.NativeMessage
 import com.gushu.nativeapp.data.GushuxSyncWorker
+import com.gushu.nativeapp.ui.GushuxTypography
+import com.gushu.nativeapp.ui.GushuxFonts
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,7 +58,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  var page by remember{mutableStateOf(if(auth.currentSession()!=null)Page.Inbox else Page.Auth)}
  var chosen by remember{mutableStateOf<NativeChatRepository.ConversationSummary?>(null)}
  var dark by remember{mutableStateOf(true)}
- MaterialTheme(colorScheme=darkColorScheme(background=Ink,surface=Panel,surfaceVariant=Panel2,primary=Gold,onBackground=Color.White,onSurface=Color.White,onSurfaceVariant=Muted)){
+ MaterialTheme(colorScheme=darkColorScheme(background=Ink,surface=Panel,surfaceVariant=Panel2,primary=Gold,onBackground=Color.White,onSurface=Color.White,onSurfaceVariant=Muted),typography=GushuxTypography){
   Surface(Modifier.fillMaxSize(),color=Ink){
    when(page){
     Page.Auth->AuthScreen{GushuxSyncWorker.schedule(context);page=Page.Inbox}
@@ -70,7 +72,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
 @Composable private fun Brand(subtitle:String){
  Column(horizontalAlignment=Alignment.CenterHorizontally){
   Box(Modifier.size(66.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet.copy(.25f),Blue.copy(.18f)))).border(1.dp,Color.White.copy(.12f),CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Rounded.Forum,null,tint=Gold,modifier=Modifier.size(30.dp))}
-  Text("Gushux",modifier=Modifier.padding(top=13.dp),fontSize=42.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-2).sp)
+  Text("Gushux",modifier=Modifier.padding(top=13.dp),fontSize=42.sp,fontFamily=GushuxFonts.Display,letterSpacing=(-2).sp)
   Text(subtitle.uppercase(),color=Muted,fontSize=9.sp,letterSpacing=2.sp)
  }
 }
