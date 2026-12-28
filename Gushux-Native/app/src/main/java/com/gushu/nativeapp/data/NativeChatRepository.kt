@@ -65,7 +65,7 @@ class NativeChatRepository(context: Context) {
     }
 
     private fun messageQuery(conversationId: String, extraFilter: String = "", limit: Int = 100, order: String = "created_at.asc,id.asc") =
-        "messages?select=id,conversation_id,sender_id,content,created_at,reply_to,deleted_for_all,deleted_for_everyone_at,expires_at" +
+        "messages?select=id,conversation_id,sender_id,content,created_at,reply_to,deleted_for_all,deleted_for_everyone_at,expires_at,seen_at" +
             "&conversation_id=eq.${enc(conversationId)}&deleted_for_all=eq.false&deleted_for_everyone_at=is.null" +
             "&or=(expires_at.is.null,expires_at.gt.${enc(Instant.now().toString())})$extraFilter&order=$order&limit=$limit"
 
@@ -77,7 +77,8 @@ class NativeChatRepository(context: Context) {
                 val created = runCatching { Instant.parse(row.getString("created_at")).toEpochMilli() }.getOrDefault(0L)
                 add(NativeMessage(row.getString("id"), row.getString("conversation_id"), row.getString("sender_id"),
                     row.optString("content").takeUnless { it == "null" }, created, "sent",
-                    row.optString("reply_to").takeUnless { it == "null" }, false))
+                    row.optString("reply_to").takeUnless { it == "null" }, false,
+                    row.optString("seen_at").takeUnless { it.isBlank() || it == "null" }))
             }
         }
     }
@@ -170,6 +171,17 @@ class NativeChatRepository(context: Context) {
             }
         }
         error("Message delivery pending ($status): ${errorText(raw)}")
+    }
+
+    suspend fun markMessagesSeen(conversationId: String, messageIds: List<String>) = withContext(Dispatchers.IO) {
+        if (messageIds.isEmpty()) return@withContext
+        val account = auth.currentSession()?.userId ?: error("Sign in required.")
+        val now = Instant.now().toString()
+        val ids = messageIds.joinToString(",") { enc(it) }
+        val path = "messages?conversation_id=eq." + enc(conversationId) + "&sender_id=neq." + enc(account) + "&id=in.(" + ids + ")"
+        val (status, raw) = request(path, "PATCH", JSONObject().put("seen_at", now).put("first_read_at", now).put("read_at", now).put("viewed_at", now))
+        if (status !in 200..299) error("Could not update read receipts ($status): " + errorText(raw))
+        cache.markSeen(account, messageIds, now)
     }
 
     fun saveDraft(conversationId: String, body: String) = cache.saveDraft(conversationId, body)
