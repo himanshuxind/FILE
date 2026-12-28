@@ -18,6 +18,9 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
+import com.gushu.nativeapp.data.SupabaseAuthRepository
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,20 +62,41 @@ private val previews=listOf(ChatPreview("Gungun","You: okay, talk later ✨","12
   Text(subtitle.uppercase(),color=Muted,fontSize=9.sp,letterSpacing=2.sp)
  }
 }
-@Composable private fun AuthScreen(onEnter:()->Unit){
- var tab by remember{mutableIntStateOf(0)}; var identity by remember{mutableStateOf("")}; var password by remember{mutableStateOf("")}
+@Composable private fun AuthScreen(onAuthenticated:()->Unit){
+ var tab by remember{mutableIntStateOf(0)}
+ var identity by remember{mutableStateOf("")}
+ var password by remember{mutableStateOf("")}
+ var busy by remember{mutableStateOf(false)}
+ var error by remember{mutableStateOf<String?>(null)}
+ val context= LocalContext.current
+ val scope= rememberCoroutineScope()
+ val auth= remember{SupabaseAuthRepository(context)}
  Column(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Violet.copy(.18f),Ink),radius=950f)).padding(horizontal=24.dp),horizontalAlignment=Alignment.CenterHorizontally){
   Spacer(Modifier.height(76.dp)); Brand("Private conversations. Zero clutter."); Spacer(Modifier.height(46.dp))
   Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Panel.copy(.96f)).border(1.dp,Color.White.copy(.09f),RoundedCornerShape(26.dp)).padding(18.dp)){
    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Panel2).padding(4.dp)){
-    listOf("Sign in","Create account").forEachIndexed{i,s->Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if(tab==i)Color(0xFF33333D)else Color.Transparent).clickable{tab=i}.padding(12.dp),contentAlignment=Alignment.Center){Text(s,fontSize=13.sp,fontWeight=if(tab==i)FontWeight.SemiBold else FontWeight.Normal)}}
+    listOf("Sign in","Create account").forEachIndexed{i,s->Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if(tab==i)Color(0xFF33333D)else Color.Transparent).clickable{tab=i;error=null}.padding(12.dp),contentAlignment=Alignment.Center){Text(s,fontSize=13.sp,fontWeight=if(tab==i)FontWeight.SemiBold else FontWeight.Normal)}}
    }
    Text(if(tab==0)"Welcome back" else "Create your account",modifier=Modifier.padding(top=22.dp),fontSize=23.sp,fontWeight=FontWeight.SemiBold)
-   Text("Use your Gushux identity to continue.",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=5.dp,bottom=17.dp))
-   AuthInput("IDENTITY",identity,{identity=it},"email or username")
-   Spacer(Modifier.height(13.dp)); AuthInput("CREDENTIAL",password,{password=it},"Password",true)
-   Button(onClick=onEnter,modifier=Modifier.fillMaxWidth().padding(top=20.dp).height(51.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)){Text(if(tab==0)"Sign in" else "Create account",fontWeight=FontWeight.Bold);Spacer(Modifier.width(8.dp));Icon(Icons.Rounded.ArrowForward,null)}
-   Text("Backend authentication is not connected yet.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=12.dp))
+   Text("Sign in with the email linked to your Gushux account.",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=5.dp,bottom=17.dp))
+   AuthInput("EMAIL ADDRESS",identity,{identity=it;error=null},"name@example.com")
+   Spacer(Modifier.height(13.dp)); AuthInput("PASSWORD",password,{password=it;error=null},"Password",true)
+   if(error!=null) Text(error!!,color=Color(0xFFFF8B8B),fontSize=11.sp,modifier=Modifier.padding(top=12.dp))
+   Button(onClick={
+    if(!busy){
+     busy=true;error=null
+     scope.launch {
+      try {
+       if(tab==0) auth.signIn(identity,password) else auth.signUp(identity,password)
+       onAuthenticated()
+      } catch(t:Throwable){error=t.message ?: "Could not authenticate. Check your connection and try again."}
+      finally{busy=false}
+     }
+    }
+   },enabled=!busy,modifier=Modifier.fillMaxWidth().padding(top=20.dp).height(51.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)){
+    if(busy) CircularProgressIndicator(modifier=Modifier.size(18.dp),strokeWidth=2.dp,color=Ink) else {Text(if(tab==0)"Sign in" else "Create account",fontWeight=FontWeight.Bold);Spacer(Modifier.width(8.dp));Icon(Icons.Rounded.ArrowForward,null)}
+   }
+   Text(if(tab==0)"Secure sign-in · session stored encrypted on device" else "Email confirmation may be required by your Supabase project.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=12.dp))
   }
   Spacer(Modifier.weight(1f));Text("◇  END-TO-CONVERSATION PRIVACY",color=Muted,fontSize=9.sp,letterSpacing=1.4.sp,modifier=Modifier.padding(bottom=25.dp))
  }
