@@ -123,6 +123,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
 }
 @Composable private fun InboxScreen(repo:NativeChatRepository,open:(NativeChatRepository.ConversationSummary)->Unit,settings:()->Unit){
  var search by remember{mutableStateOf("")}
+ var inboxTab by remember{mutableIntStateOf(0)} // 0 all, 1 unread, 2 hidden
  var rows by remember{mutableStateOf(repo.cachedConversations())}
  var loading by remember{mutableStateOf(false)}
  var error by remember{mutableStateOf<String?>(null)}
@@ -137,11 +138,22 @@ private enum class Page{Auth,Inbox,Chat,Settings}
    Box(Modifier.size(38.dp).clip(CircleShape).background(Panel2),contentAlignment=Alignment.Center){Text("H",color=Gold,fontWeight=FontWeight.SemiBold)}
   }
   OutlinedTextField(search,{search=it},modifier=Modifier.fillMaxWidth().padding(horizontal=17.dp),singleLine=true,placeholder={Text("Search conversations",color=Muted,fontSize=13.sp)},leadingIcon={Icon(Icons.Outlined.Search,null,tint=Muted)},shape=RoundedCornerShape(14.dp),colors=OutlinedTextFieldDefaults.colors(unfocusedBorderColor=Color.White.copy(.08f),focusedBorderColor=Gold.copy(.5f),unfocusedContainerColor=Panel,focusedContainerColor=Panel))
-  Row(Modifier.fillMaxWidth().padding(horizontal=21.dp,vertical=18.dp)){Text("MESSAGES",color=Muted,fontSize=10.sp,letterSpacing=2.sp,modifier=Modifier.weight(1f));Text("${rows.size} CHATS",color=Gold,fontSize=9.sp)}
+  Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   listOf("All", "Unread", "Hidden").forEachIndexed { index, label ->
+    val count = when(index) { 1 -> rows.count { it.unread > 0 && !it.hidden }; 2 -> rows.count { it.hidden }; else -> rows.count { !it.hidden } }
+    val selected = inboxTab == index
+    Row(Modifier.clip(RoundedCornerShape(30.dp)).background(if(selected) Gold.copy(.14f) else Panel2).border(1.dp,if(selected)Gold.copy(.45f) else Color.White.copy(.07f),RoundedCornerShape(30.dp)).clickable { inboxTab=index }.padding(horizontal=13.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
+     Text(label,color=if(selected)Gold else Muted,fontSize=11.sp,fontWeight=if(selected)FontWeight.SemiBold else FontWeight.Normal)
+     if(count>0) Text("  $count",color=if(selected)Gold else Muted,fontSize=10.sp)
+    }
+   }
+   Spacer(Modifier.weight(1f))
+   Text("GUSHUX",color=Muted,fontSize=8.sp,letterSpacing=1.2.sp,modifier=Modifier.align(Alignment.CenterVertically))
+  }
   HorizontalDivider(color=Color.White.copy(.07f))
   if(rows.isEmpty()&&loading)Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){CircularProgressIndicator(color=Gold)}
   else if(rows.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Outlined.ChatBubbleOutline,null,tint=Gold,modifier=Modifier.size(30.dp));Text("Select a conversation",color=Color.White,fontSize=15.sp,modifier=Modifier.padding(top=12.dp));Text(error?: "Your conversations will appear here.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=5.dp));TextButton(onClick={refresh()}){Text("Retry",color=Gold)}}}
-  else LazyColumn(Modifier.weight(1f)){items(rows.filter{!it.hidden&&(it.title.contains(search,true)||it.lastMessage.orEmpty().contains(search,true))},key={it.id}){item->
+  else if(rows.none { item -> (when(inboxTab){1 -> !item.hidden && item.unread>0; 2 -> item.hidden; else -> !item.hidden}) && (item.title.contains(search,true)||item.lastMessage.orEmpty().contains(search,true)) }) Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(if(inboxTab==2)Icons.Outlined.VisibilityOff else Icons.Outlined.ChatBubbleOutline,null,tint=Gold,modifier=Modifier.size(30.dp));Text(when(inboxTab){1 -> "No unread conversations";2 -> "No hidden conversations";else -> "No conversations found"},color=Color.White,fontSize=15.sp,modifier=Modifier.padding(top=12.dp));Text(if(inboxTab==0)"Search for a username to start a private chat." else "Conversations matching this filter will appear here.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=5.dp))}} else LazyColumn(Modifier.weight(1f)){items(rows.filter{(when(inboxTab){1 -> !it.hidden && it.unread>0; 2 -> it.hidden; else -> !it.hidden})&&(it.title.contains(search,true)||it.lastMessage.orEmpty().contains(search,true))}.sortedByDescending{it.lastMessageAt},key={it.id}){item->
    val tint=if(item.title.hashCode()%2==0)Violet else Blue
    Row(Modifier.fillMaxWidth().clickable{open(item)}.padding(horizontal=16.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically){
     Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(.18f)).border(1.dp,tint.copy(.28f),CircleShape),contentAlignment=Alignment.Center){
