@@ -64,10 +64,10 @@ class NativeChatRepository(context: Context) {
         return cache.conversations(account).map { ConversationSummary(it.id, it.title, it.avatarUrl, it.lastMessage, it.lastMessageAt, it.unread, it.hidden) }
     }
 
-    private fun messageQuery(conversationId: String, extraFilter: String = "", limit: Int = 100) =
+    private fun messageQuery(conversationId: String, extraFilter: String = "", limit: Int = 100, order: String = "created_at.asc,id.asc") =
         "messages?select=id,conversation_id,sender_id,content,created_at,reply_to,deleted_for_all,deleted_for_everyone_at,expires_at" +
             "&conversation_id=eq.${enc(conversationId)}&deleted_for_all=eq.false&deleted_for_everyone_at=is.null" +
-            "&or=(expires_at.is.null,expires_at.gt.${enc(Instant.now().toString())})$extraFilter&order=created_at.asc,id.asc&limit=$limit"
+            "&or=(expires_at.is.null,expires_at.gt.${enc(Instant.now().toString())})$extraFilter&order=$order&limit=$limit"
 
     private fun parseMessages(raw: String): List<NativeMessage> {
         val rows = JSONArray(raw)
@@ -85,7 +85,7 @@ class NativeChatRepository(context: Context) {
     suspend fun loadLatestMessages(conversationId: String, pageSize: Int = 100): List<NativeMessage> = withContext(Dispatchers.IO) {
         require(pageSize in 1..300)
         val account = auth.currentSession()?.userId ?: error("Sign in required.")
-        val q = messageQuery(conversationId, extraFilter = "&order=created_at.desc,id.desc", limit = pageSize)
+        val q = messageQuery(conversationId, limit = pageSize, order = "created_at.desc,id.desc")
         val (status, raw) = request(q)
         if (status !in 200..299) error("Could not load messages ($status): ${errorText(raw)}")
         val parsed = parseMessages(raw).asReversed()
