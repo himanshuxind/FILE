@@ -196,10 +196,6 @@ private enum class Page{Auth,Inbox,Chat,Settings}
   catch(t:Throwable){error=t.message?: "Offline · showing saved messages"}
   historyInitialized=true
   unreadBoundaryId=messages.firstOrNull{it.senderId!=userId && it.seenAt==null}?.id
-  if(messages.isNotEmpty()) {
-   val visibleIncoming=messages.filter{it.senderId!=userId && it.seenAt==null}.map{it.id}
-   if(visibleIncoming.isNotEmpty()) runCatching { withContext(Dispatchers.IO){repo.markMessagesSeen(chat.id,visibleIncoming)}; messages=repo.cachedMessages(chat.id) }
-  }
   // Foreground near-live sync. Supabase Realtime websocket subscriptions are not wired yet;
   // this cursor-based poll is a safe fallback and never re-downloads full history.
   while(true){
@@ -216,7 +212,21 @@ private enum class Page{Auth,Inbox,Chat,Settings}
   withContext(Dispatchers.IO) { repo.saveDraft(chat.id, draft) }
  }
  LaunchedEffect(messages.isNotEmpty()) {
-  if(messages.isNotEmpty() && !initialScrollDone) { listState.scrollToItem(messages.lastIndex); initialScrollDone=true }
+  if(messages.isNotEmpty() && !initialScrollDone) {
+   delay(60)
+   val last=listState.layoutInfo.totalItemsCount-1
+   if(last>=0) listState.scrollToItem(last)
+   initialScrollDone=true
+  }
+ }
+ LaunchedEffect(chat.id,messages) {
+  snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet() }.collect { visibleIds ->
+   val unseen=messages.filter { it.id in visibleIds && it.senderId!=userId && it.seenAt==null }.map { it.id }
+   if(unseen.isNotEmpty()) runCatching {
+    withContext(Dispatchers.IO) { repo.markMessagesSeen(chat.id,unseen) }
+    messages=repo.cachedMessages(chat.id)
+   }
+  }
  }
  LaunchedEffect(listState) {
   snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index to listState.layoutInfo.totalItemsCount }.collect { (lastVisible,total) ->
@@ -245,7 +255,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  var lastMessageId by remember(chat.id){mutableStateOf<String?>(null)}
  LaunchedEffect(messages.lastOrNull()?.id) {
   val latestId=messages.lastOrNull()?.id
-  if(latestId!=null && lastMessageId!=null && latestId!=lastMessageId && isAtBottom) listState.animateScrollToItem(messages.lastIndex)
+  if(latestId!=null && lastMessageId!=null && latestId!=lastMessageId && isAtBottom) { delay(50); val last=listState.layoutInfo.totalItemsCount-1; if(last>=0) listState.animateScrollToItem(last) }
   if(latestId!=null) lastMessageId=latestId
  }
  Column(Modifier.fillMaxSize().background(Ink)){
@@ -282,7 +292,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
      }
     }
    }
-   if(!isAtBottom && messages.isNotEmpty()) FloatingActionButton(onClick={scope.launch{listState.animateScrollToItem(messages.lastIndex)}},modifier=Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp),containerColor=Gold,contentColor=Ink) { Icon(Icons.Rounded.ArrowDown,"Move to latest messages") }
+   if(!isAtBottom && messages.isNotEmpty()) FloatingActionButton(onClick={scope.launch{val last=listState.layoutInfo.totalItemsCount-1;if(last>=0)listState.animateScrollToItem(last)}},modifier=Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp),containerColor=Gold,contentColor=Ink) { Icon(Icons.Rounded.ArrowDown,"Move to latest messages") }
   }
   Row(Modifier.fillMaxWidth().padding(11.dp).clip(RoundedCornerShape(21.dp)).background(Panel2).padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick={}){Icon(Icons.Outlined.Add,"Attach",tint=Muted)}
