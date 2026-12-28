@@ -88,9 +88,9 @@ class NativeChatRepository(context: Context) {
         withContext(Dispatchers.IO) {
             require(pageSize in 1..300)
             val account = auth.currentSession()?.userId ?: error("Sign in required.")
-            val q = "messages?select=id,conversation_id,sender_id,content,created_at,reply_to,deleted_at,delete_after" +
-                "&conversation_id=eq.${enc(conversationId)}&deleted_at=is.null" +
-                "&or=(delete_after.is.null,delete_after.gt.${enc(Instant.now().toString())})" +
+            val q = "messages?select=id,conversation_id,sender_id,content,created_at,reply_to,deleted_for_all,deleted_for_everyone_at,expires_at" +
+                "&conversation_id=eq.${enc(conversationId)}&deleted_for_all=eq.false&deleted_for_everyone_at=is.null" +
+                "&or=(expires_at.is.null,expires_at.gt.${enc(Instant.now().toString())})" +
                 "&order=created_at.asc,id.asc&limit=$pageSize"
             val (status, raw) = request(q)
             if (status !in 200..299) error("Could not load messages ($status): ${errorText(raw)}")
