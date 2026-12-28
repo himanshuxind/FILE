@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,9 +142,12 @@ private enum class Page{Auth,Inbox,Chat,Settings}
   else if(rows.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Outlined.ChatBubbleOutline,null,tint=Gold,modifier=Modifier.size(30.dp));Text("Select a conversation",color=Color.White,fontSize=15.sp,modifier=Modifier.padding(top=12.dp));Text(error?: "Your conversations will appear here.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=5.dp));TextButton(onClick={refresh()}){Text("Retry",color=Gold)}}}
   else LazyColumn(Modifier.weight(1f)){items(rows.filter{!it.hidden&&(it.title.contains(search,true)||it.lastMessage.orEmpty().contains(search,true))},key={it.id}){item->
    val tint=if(item.title.hashCode()%2==0)Violet else Blue
-   Row(Modifier.fillMaxWidth().clickable{open(item)}.padding(horizontal=18.dp,vertical=15.dp),verticalAlignment=Alignment.CenterVertically){
-    Box(Modifier.size(51.dp).clip(CircleShape).background(tint.copy(.18f)).border(1.dp,tint.copy(.3f),CircleShape),contentAlignment=Alignment.Center){Text(item.title.take(1).uppercase(),color=tint,fontSize=19.sp,fontWeight=FontWeight.SemiBold)}
-    Column(Modifier.weight(1f).padding(start=13.dp)){Text(item.title,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(item.lastMessage?:"No messages yet",color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=5.dp))}
+   Row(Modifier.fillMaxWidth().clickable{open(item)}.padding(horizontal=16.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically){
+    Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(.18f)).border(1.dp,tint.copy(.28f),CircleShape),contentAlignment=Alignment.Center){
+     Text(item.title.take(1).uppercase(),color=tint,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+     if(!item.avatarUrl.isNullOrBlank()) AsyncImage(model=item.avatarUrl,contentDescription="${item.title} profile photo",modifier=Modifier.fillMaxSize().clip(CircleShape),contentScale=ContentScale.Crop)
+    }
+    Column(Modifier.weight(1f).padding(start=12.dp)){Text(item.title,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(item.lastMessage?:"Say hello",color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=5.dp))}
     Column(horizontalAlignment=Alignment.End){Text(item.lastMessageAt?.let{formatNativeTime(it)}?:"",color=Muted,fontSize=10.sp);if(item.unread>0){Spacer(Modifier.height(6.dp));Box(Modifier.size(19.dp).clip(CircleShape).background(Gold),contentAlignment=Alignment.Center){Text(item.unread.toString(),color=Ink,fontSize=10.sp,fontWeight=FontWeight.Bold)}}}
    };HorizontalDivider(Modifier.padding(start=82.dp),color=Color.White.copy(.045f))
   }}
