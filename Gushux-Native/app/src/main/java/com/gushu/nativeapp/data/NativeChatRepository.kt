@@ -121,8 +121,9 @@ class NativeChatRepository(context: Context) {
                 System.currentTimeMillis(), "sending"
             )
             cache.insertOptimistic(account, message)
-            deliverOne(account, PendingTextMessage(message.id, conversationId, clean, message.createdAt, 0))
-            cache.messages(account, conversationId).first { it.id == message.id }
+            // Return immediately after durable local insert. The caller schedules flushOutbox()
+            // separately so the composer never waits for a network round trip.
+            message
         }
 
     /** Retries queued rows; transient errors remain queued for a later retry. */
