@@ -9,11 +9,11 @@ package com.gushu.nativeapp.data
  * Never put a service_role key in an Android app. APK contents can be inspected.
  */
 object SupabaseConfig {
-    const val SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co"
-    const val SUPABASE_PUBLISHABLE_KEY = "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY"
+    const val SUPABASE_URL = "https://sixmxaxsvtafvrjewitd.supabase.co"
+    const val SUPABASE_PUBLISHABLE_KEY = "sb_publishable_bp3AwP-iK3beYY24XiPxwQ_iHET7lDn"
 
     val isConfigured: Boolean
         get() = SUPABASE_URL.startsWith("https://") &&
-            !SUPABASE_URL.contains("YOUR_PROJECT_REF") &&
-            SUPABASE_PUBLISHABLE_KEY != "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY"
+            !SUPABASE_URL.contains("sixmxaxsvtafvrjewitd") &&
+            SUPABASE_PUBLISHABLE_KEY != "sb_publishable_bp3AwP-iK3beYY24XiPxwQ_iHET7lDn"
 }
