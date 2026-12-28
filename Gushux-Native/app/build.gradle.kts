@@ -44,3 +44,43 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+
+// Package the exact Instrument typefaces used by the Gushux web design system.
+// Downloaded at build time so the installed APK renders the fonts offline.
+tasks.register("downloadGushuxFonts") {
+    val fontDir = layout.projectDirectory.dir("src/main/res/font").asFile
+    val licenseDir = layout.projectDirectory.dir("src/main/assets/font-licenses").asFile
+    outputs.files(
+        file("$fontDir/instrument_sans.ttf"),
+        file("$fontDir/instrument_serif.ttf"),
+        file("$licenseDir/OFL-Instrument-Sans.txt"),
+        file("$licenseDir/OFL-Instrument-Serif.txt")
+    )
+    doLast {
+        fontDir.mkdirs()
+        licenseDir.mkdirs()
+        val downloads = mapOf(
+            File(fontDir, "instrument_sans.ttf") to "https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentsans/InstrumentSans%5Bwdth%2Cwght%5D.ttf",
+            File(fontDir, "instrument_serif.ttf") to "https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/InstrumentSerif-Regular.ttf",
+            File(licenseDir, "OFL-Instrument-Sans.txt") to "https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentsans/OFL.txt",
+            File(licenseDir, "OFL-Instrument-Serif.txt") to "https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/OFL.txt"
+        )
+        downloads.forEach { (destination, source) ->
+            if (!destination.exists() || destination.length() == 0L) {
+                val connection = java.net.URL(source).openConnection()
+                connection.setRequestProperty("User-Agent", "Gushux-Android-Build")
+                connection.getInputStream().use { input ->
+                    destination.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            check(destination.exists() && destination.length() > 1000L) {
+                "Required Gushux font asset is missing or incomplete: ${destination.name}"
+            }
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("downloadGushuxFonts")
+}
