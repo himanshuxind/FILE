@@ -41,10 +41,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Ink=Color(0xFF09090C); private val Panel=Color(0xFF121217)
-private val Panel2=Color(0xFF1A1A21); private val Muted=Color(0xFF9696A3)
-private val Gold=Color(0xFFD7B66D); private val Violet=Color(0xFF9B78E8)
-private val Blue=Color(0xFF6F9DEB)
+private val Ink=Color(0xFF000000); private val Panel=Color(0xFF050505)
+private val Panel2=Color(0xFF0A0A0A); private val Muted=Color(0xFFA1A1AA)
+private val Gold=Color(0xFFE7C66F); private val Violet=Color(0xFFB18AFF)
+private val Blue=Color(0xFF8CAEFF)
 
 class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{GushuxApp()}} }
 private enum class Page{Auth,Inbox,Chat,Settings}
