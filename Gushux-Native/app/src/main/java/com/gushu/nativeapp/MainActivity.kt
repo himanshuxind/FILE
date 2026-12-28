@@ -21,6 +21,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import com.gushu.nativeapp.data.SupabaseAuthRepository
+import com.gushu.nativeapp.data.NativeChatRepository
+import com.gushu.nativeapp.data.NativeMessage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,14 +50,19 @@ private data class ChatPreview(val name:String,val message:String,val time:Strin
 private val previews=listOf(ChatPreview("Gungun","You: okay, talk later ✨","12:42","G",Violet,2,true),ChatPreview("Alex Chen","Sent a photo","Yesterday","A",Blue,0,true),ChatPreview("Sophia Vane","That sounds good!","Mon","S",Color(0xFFB77D9C)))
 
 @Composable private fun GushuxApp(){
- var page by remember{mutableStateOf(Page.Auth)}; var chosen by remember{mutableStateOf(previews.first())}; var dark by remember{mutableStateOf(true)}
+ val context=LocalContext.current
+ val auth=remember{SupabaseAuthRepository(context)}
+ val repo=remember{NativeChatRepository(context)}
+ var page by remember{mutableStateOf(if(auth.currentSession()!=null)Page.Inbox else Page.Auth)}
+ var chosen by remember{mutableStateOf<NativeChatRepository.ConversationSummary?>(null)}
+ var dark by remember{mutableStateOf(true)}
  MaterialTheme(colorScheme=darkColorScheme(background=Ink,surface=Panel,surfaceVariant=Panel2,primary=Gold,onBackground=Color.White,onSurface=Color.White,onSurfaceVariant=Muted)){
   Surface(Modifier.fillMaxSize(),color=Ink){
    when(page){
     Page.Auth->AuthScreen{page=Page.Inbox}
-    Page.Inbox->InboxScreen({chosen=it;page=Page.Chat},{page=Page.Settings})
-    Page.Chat->ChatScreen(chosen){page=Page.Inbox}
-    Page.Settings->SettingsScreen(dark,{dark=!dark}){page=Page.Inbox}
+    Page.Inbox->InboxScreen(repo,{chosen=it;page=Page.Chat},{page=Page.Settings})
+    Page.Chat->chosen?.let{ChatScreen(it,repo,auth.currentSession()?.userId.orEmpty()){page=Page.Inbox}}
+    Page.Settings->SettingsScreen(dark,{dark=!dark},{auth.signOut();page=Page.Auth}){page=Page.Inbox}
    }
   }
  }
@@ -104,36 +116,81 @@ private val previews=listOf(ChatPreview("Gungun","You: okay, talk later ✨","12
 @Composable private fun AuthInput(label:String,value:String,onChange:(String)->Unit,hint:String,secret:Boolean=false){
  Column{Text(label,color=Muted,fontSize=10.sp,letterSpacing=1.4.sp);OutlinedTextField(value,onChange,modifier=Modifier.fillMaxWidth().padding(top=6.dp),singleLine=true,placeholder={Text(hint,color=Muted,fontSize=12.sp)},visualTransformation=if(secret)PasswordVisualTransformation()else androidx.compose.ui.text.input.VisualTransformation.None,shape=RoundedCornerShape(12.dp),colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Gold.copy(.7f),unfocusedBorderColor=Color.White.copy(.1f),focusedContainerColor=Panel2,unfocusedContainerColor=Panel2,focusedTextColor=Color.White,unfocusedTextColor=Color.White))}
 }
-@Composable private fun InboxScreen(open:(ChatPreview)->Unit,settings:()->Unit){
+@Composable private fun InboxScreen(repo:NativeChatRepository,open:(NativeChatRepository.ConversationSummary)->Unit,settings:()->Unit){
  var search by remember{mutableStateOf("")}
+ var rows by remember{mutableStateOf(repo.cachedConversations())}
+ var loading by remember{mutableStateOf(false)}
+ var error by remember{mutableStateOf<String?>(null)}
+ val scope=rememberCoroutineScope()
+ fun refresh(){if(loading)return;loading=true;scope.launch{try{rows=withContext(Dispatchers.IO){repo.loadConversations()};error=null}catch(t:Throwable){error=t.message?: "Could not refresh"}finally{loading=false}}}
+ LaunchedEffect(Unit){refresh()}
  Column(Modifier.fillMaxSize().background(Ink)){
   Row(Modifier.fillMaxWidth().padding(start=21.dp,end=15.dp,top=24.dp,bottom=16.dp),verticalAlignment=Alignment.CenterVertically){
    Column(Modifier.weight(1f)){Text("Gushux",fontSize=31.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-1.5).sp);Text("YOUR PRIVATE SPACE",color=Muted,fontSize=9.sp,letterSpacing=2.sp)}
+   IconButton(onClick={refresh()}){Icon(Icons.Rounded.Refresh,"Refresh",tint=Muted)}
    IconButton(onClick=settings){Icon(Icons.Outlined.Settings,"Settings",tint=Muted)}
    Box(Modifier.size(38.dp).clip(CircleShape).background(Panel2),contentAlignment=Alignment.Center){Text("H",color=Gold,fontWeight=FontWeight.SemiBold)}
   }
   OutlinedTextField(search,{search=it},modifier=Modifier.fillMaxWidth().padding(horizontal=17.dp),singleLine=true,placeholder={Text("Search conversations",color=Muted,fontSize=13.sp)},leadingIcon={Icon(Icons.Outlined.Search,null,tint=Muted)},shape=RoundedCornerShape(14.dp),colors=OutlinedTextFieldDefaults.colors(unfocusedBorderColor=Color.White.copy(.08f),focusedBorderColor=Gold.copy(.5f),unfocusedContainerColor=Panel,focusedContainerColor=Panel))
-  Row(Modifier.fillMaxWidth().padding(horizontal=21.dp,vertical=18.dp)){Text("MESSAGES",color=Muted,fontSize=10.sp,letterSpacing=2.sp,modifier=Modifier.weight(1f));Text("3 CHATS",color=Gold,fontSize=9.sp)}
+  Row(Modifier.fillMaxWidth().padding(horizontal=21.dp,vertical=18.dp)){Text("MESSAGES",color=Muted,fontSize=10.sp,letterSpacing=2.sp,modifier=Modifier.weight(1f));Text("${rows.size} CHATS",color=Gold,fontSize=9.sp)}
   HorizontalDivider(color=Color.White.copy(.07f))
-  LazyColumn{items(previews.filter{it.name.contains(search,true)||it.message.contains(search,true)}){c->
-   Row(Modifier.fillMaxWidth().clickable{open(c)}.padding(horizontal=18.dp,vertical=15.dp),verticalAlignment=Alignment.CenterVertically){
-    Box(Modifier.size(51.dp).clip(CircleShape).background(c.tint.copy(.18f)).border(1.dp,c.tint.copy(.3f),CircleShape),contentAlignment=Alignment.Center){Text(c.initial,color=c.tint,fontSize=19.sp,fontWeight=FontWeight.SemiBold)}
-    Column(Modifier.weight(1f).padding(start=13.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(c.name,fontSize=14.sp,fontWeight=FontWeight.SemiBold);if(c.verified){Spacer(Modifier.width(5.dp));Icon(Icons.Rounded.Verified,null,tint=Blue,modifier=Modifier.size(14.dp))}};Text(c.message,color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=5.dp))}
-    Column(horizontalAlignment=Alignment.End){Text(c.time,color=Muted,fontSize=10.sp);if(c.unread>0){Spacer(Modifier.height(6.dp));Box(Modifier.size(19.dp).clip(CircleShape).background(Gold),contentAlignment=Alignment.Center){Text(c.unread.toString(),color=Ink,fontSize=10.sp,fontWeight=FontWeight.Bold)}}}
+  if(rows.isEmpty()&&loading)Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){CircularProgressIndicator(color=Gold)}
+  else if(rows.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Outlined.ChatBubbleOutline,null,tint=Gold,modifier=Modifier.size(30.dp));Text("Select a conversation",color=Color.White,fontSize=15.sp,modifier=Modifier.padding(top=12.dp));Text(error?: "Your conversations will appear here.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(top=5.dp));TextButton(onClick={refresh()}){Text("Retry",color=Gold)}}}
+  else LazyColumn(Modifier.weight(1f)){items(rows.filter{!it.hidden&&(it.title.contains(search,true)||it.lastMessage.orEmpty().contains(search,true))},key={it.id}){item->
+   val tint=if(item.title.hashCode()%2==0)Violet else Blue
+   Row(Modifier.fillMaxWidth().clickable{open(item)}.padding(horizontal=18.dp,vertical=15.dp),verticalAlignment=Alignment.CenterVertically){
+    Box(Modifier.size(51.dp).clip(CircleShape).background(tint.copy(.18f)).border(1.dp,tint.copy(.3f),CircleShape),contentAlignment=Alignment.Center){Text(item.title.take(1).uppercase(),color=tint,fontSize=19.sp,fontWeight=FontWeight.SemiBold)}
+    Column(Modifier.weight(1f).padding(start=13.dp)){Text(item.title,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(item.lastMessage?:"No messages yet",color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=5.dp))}
+    Column(horizontalAlignment=Alignment.End){Text(item.lastMessageAt?.let{formatNativeTime(it)}?:"",color=Muted,fontSize=10.sp);if(item.unread>0){Spacer(Modifier.height(6.dp));Box(Modifier.size(19.dp).clip(CircleShape).background(Gold),contentAlignment=Alignment.Center){Text(item.unread.toString(),color=Ink,fontSize=10.sp,fontWeight=FontWeight.Bold)}}}
    };HorizontalDivider(Modifier.padding(start=82.dp),color=Color.White.copy(.045f))
   }}
-  Spacer(Modifier.weight(1f));Text("Preview layout · live data not connected",color=Muted.copy(.65f),fontSize=10.sp,modifier=Modifier.align(Alignment.CenterHorizontally).padding(bottom=18.dp))
+  if(error!=null&&rows.isNotEmpty())Text("Offline · showing saved conversations",color=Muted,fontSize=10.sp,modifier=Modifier.align(Alignment.CenterHorizontally).padding(bottom=12.dp))
  }
 }
-@Composable private fun ChatScreen(chat:ChatPreview,onBack:()->Unit){
- var draft by remember{mutableStateOf("")}
+@Composable private fun ChatScreen(chat:NativeChatRepository.ConversationSummary,repo:NativeChatRepository,userId:String,onBack:()->Unit){
+ var messages by remember(chat.id){mutableStateOf(repo.cachedMessages(chat.id))}
+ var draft by remember(chat.id){mutableStateOf("")}
+ var sending by remember{mutableStateOf(false)}
+ var error by remember{mutableStateOf<String?>(null)}
+ val scope=rememberCoroutineScope()
+ LaunchedEffect(chat.id){try{withContext(Dispatchers.IO){repo.loadLatestMessages(chat.id)};messages=repo.cachedMessages(chat.id);error=null}catch(t:Throwable){error=t.message?: "Offline · showing saved messages"}}
  Column(Modifier.fillMaxSize().background(Ink)){
-  Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")};Box(Modifier.size(37.dp).clip(CircleShape).background(chat.tint.copy(.2f)),contentAlignment=Alignment.Center){Text(chat.initial,color=chat.tint)};Column(Modifier.weight(1f).padding(start=10.dp)){Text(chat.name,fontSize=14.sp,fontWeight=FontWeight.SemiBold);Text("Private conversation",fontSize=10.sp,color=Muted)};IconButton(onClick={}){Icon(Icons.Outlined.MoreVert,"More",tint=Muted)}}
+  Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
+   IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")}
+   Box(Modifier.size(37.dp).clip(CircleShape).background(Violet.copy(.2f)),contentAlignment=Alignment.Center){Text(chat.title.take(1).uppercase(),color=Violet)}
+   Column(Modifier.weight(1f).padding(start=10.dp)){Text(chat.title,fontSize=14.sp,fontWeight=FontWeight.SemiBold);Text("Private conversation",fontSize=10.sp,color=Muted)}
+   IconButton(onClick={scope.launch{try{withContext(Dispatchers.IO){repo.loadLatestMessages(chat.id)};messages=repo.cachedMessages(chat.id)}catch(t:Throwable){error=t.message}}}){Icon(Icons.Rounded.Refresh,"Refresh messages",tint=Muted)}
+   IconButton(onClick={}){Icon(Icons.Outlined.MoreVert,"More",tint=Muted)}
+  }
   HorizontalDivider(color=Color.White.copy(.07f))
-  Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Outlined.Lock,null,tint=Gold,modifier=Modifier.size(26.dp));Text("Your conversation stays private",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=9.dp));Text("Message history will load after backend integration.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}}
-  Row(Modifier.fillMaxWidth().padding(11.dp).clip(RoundedCornerShape(21.dp)).background(Panel2).padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick={}){Icon(Icons.Outlined.Add,"Attach",tint=Muted)};TextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text("Message...",color=Muted,fontSize=13.sp)},maxLines=4,colors=TextFieldDefaults.colors(focusedContainerColor=Color.Transparent,unfocusedContainerColor=Color.Transparent,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent));IconButton(onClick={draft=""}){Icon(Icons.AutoMirrored.Rounded.Send,"Send",tint=Gold)}}
+  if(error!=null)Text("Offline cache · $error",color=Muted,fontSize=10.sp,modifier=Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp))
+  if(messages.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Outlined.Lock,null,tint=Gold,modifier=Modifier.size(26.dp));Text("Your conversation stays private",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=9.dp));Text("Send the first message.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}}
+  else LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp)){items(messages,key={it.id}){m->
+   val mine=m.senderId==userId
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start){
+    Column(Modifier.widthIn(max=300.dp).padding(vertical=4.dp).clip(RoundedCornerShape(17.dp)).background(if(mine)Color(0xFF24201A)else Panel2).border(1.dp,if(mine)Gold.copy(.18f)else Color.White.copy(.06f),RoundedCornerShape(17.dp)).padding(horizontal=13.dp,vertical=9.dp)){
+     Text(m.body.orEmpty(),fontSize=14.sp,color=Color.White)
+     Row(Modifier.align(Alignment.End),verticalAlignment=Alignment.CenterVertically){Text(formatNativeTime(m.createdAt),fontSize=9.sp,color=Muted);if(mine)Text(if(m.deliveryState=="sending")" · Sending" else " · Sent",fontSize=9.sp,color=if(m.deliveryState=="sending")Muted else Gold)}
+    }
+   }
+  }}
+  Row(Modifier.fillMaxWidth().padding(11.dp).clip(RoundedCornerShape(21.dp)).background(Panel2).padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
+   IconButton(onClick={}){Icon(Icons.Outlined.Add,"Attach",tint=Muted)}
+   TextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text("Message...",color=Muted,fontSize=13.sp)},maxLines=4,colors=TextFieldDefaults.colors(focusedContainerColor=Color.Transparent,unfocusedContainerColor=Color.Transparent,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
+   IconButton(enabled=draft.isNotBlank()&&!sending,onClick={
+    val text=draft;draft="";sending=true
+    scope.launch{try{
+     val sent=repo.sendText(chat.id,text)
+     messages=(messages.filterNot{it.id==sent.id}+sent).sortedWith(compareBy<NativeMessage>{it.createdAt}.thenBy{it.id})
+     launch{withContext(Dispatchers.IO){repo.flushOutbox()};messages=repo.cachedMessages(chat.id)}
+     error=null
+    }catch(t:Throwable){draft=text;error=t.message?: "Could not save message"}
+    finally{sending=false}}
+   }){Icon(Icons.AutoMirrored.Rounded.Send,"Send",tint=if(draft.isNotBlank())Gold else Muted)}
+  }
  }
 }
+private fun formatNativeTime(epoch:Long):String=SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date(epoch))
 @Composable private fun SettingsScreen(dark:Boolean,toggle:()->Unit,back:()->Unit){
  Column(Modifier.fillMaxSize().background(Ink)){Row(Modifier.fillMaxWidth().height(62.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=back){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")};Text("Settings",fontSize=20.sp,fontWeight=FontWeight.SemiBold)};HorizontalDivider(color=Color.White.copy(.07f));SettingRow("Appearance","Switch app theme",Icons.Outlined.DarkMode,toggle,if(dark)"Dark" else "Light");SettingRow("Privacy & security","PIN, hidden chats and privacy controls",Icons.Outlined.Shield,{});SettingRow("Profile","Username, display name and avatar",Icons.Outlined.Person,{});SettingRow("Notifications","Push and message alerts",Icons.Outlined.Notifications,{});SettingRow("About Gushux","Version and app information",Icons.Outlined.Info,{})}
 }
