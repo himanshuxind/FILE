@@ -161,7 +161,9 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  var error by remember{mutableStateOf<String?>(null)}
  val scope=rememberCoroutineScope()
  val context=LocalContext.current
+ val listState=rememberLazyListState()
  LaunchedEffect(chat.id){
+  draft=repo.cachedDraft(chat.id).orEmpty()
   val local=repo.cachedMessages(chat.id)
   messages=local
   // Do not re-download an existing chat history every time the user opens it.
@@ -178,18 +180,28 @@ private enum class Page{Auth,Inbox,Chat,Settings}
    }catch(t:Throwable){error=t.message?: "Sync paused"}
   }
  }
+ LaunchedEffect(draft, chat.id) {
+  delay(350)
+  withContext(Dispatchers.IO) { repo.saveDraft(chat.id, draft) }
+ }
+ LaunchedEffect(messages.size) {
+  if(messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+ }
  Column(Modifier.fillMaxSize().background(Ink)){
   Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")}
-   Box(Modifier.size(37.dp).clip(CircleShape).background(Violet.copy(.2f)),contentAlignment=Alignment.Center){Text(chat.title.take(1).uppercase(),color=Violet)}
-   Column(Modifier.weight(1f).padding(start=10.dp)){Text(chat.title,fontSize=14.sp,fontWeight=FontWeight.SemiBold);Text("Private conversation",fontSize=10.sp,color=Muted)}
+   Box(Modifier.size(37.dp).clip(CircleShape).background(Violet.copy(.2f)),contentAlignment=Alignment.Center){
+    Text(chat.title.take(1).uppercase(),color=Violet)
+    if(!chat.avatarUrl.isNullOrBlank()) AsyncImage(model=chat.avatarUrl,contentDescription="${chat.title} profile photo",modifier=Modifier.fillMaxSize().clip(CircleShape),contentScale=ContentScale.Crop)
+   }
+   Column(Modifier.weight(1f).padding(start=10.dp)){Text(chat.title,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);Text("Private conversation",fontSize=10.sp,color=Muted,maxLines=1)}
    IconButton(onClick={scope.launch{try{withContext(Dispatchers.IO){repo.loadLatestMessages(chat.id)};messages=repo.cachedMessages(chat.id)}catch(t:Throwable){error=t.message}}}){Icon(Icons.Rounded.Refresh,"Refresh messages",tint=Muted)}
    IconButton(onClick={}){Icon(Icons.Outlined.MoreVert,"More",tint=Muted)}
   }
   HorizontalDivider(color=Color.White.copy(.07f))
   if(error!=null)Text("Offline cache · $error",color=Muted,fontSize=10.sp,modifier=Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp))
   if(messages.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Outlined.Lock,null,tint=Gold,modifier=Modifier.size(26.dp));Text("Your conversation stays private",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=9.dp));Text("Send the first message.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}}
-  else LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp)){items(messages,key={it.id}){m->
+  else LazyColumn(state=listState,modifier=Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp)){items(messages,key={it.id}){m->
    val mine=m.senderId==userId
    Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start){
     Column(Modifier.widthIn(max=300.dp).padding(vertical=4.dp).clip(RoundedCornerShape(17.dp)).background(if(mine)Color(0xFF24201A)else Panel2).border(1.dp,if(mine)Gold.copy(.18f)else Color.White.copy(.06f),RoundedCornerShape(17.dp)).padding(horizontal=13.dp,vertical=9.dp)){
@@ -202,7 +214,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
    IconButton(onClick={}){Icon(Icons.Outlined.Add,"Attach",tint=Muted)}
    TextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text("Message...",color=Muted,fontSize=13.sp)},maxLines=4,colors=TextFieldDefaults.colors(focusedContainerColor=Color.Transparent,unfocusedContainerColor=Color.Transparent,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
    IconButton(enabled=draft.isNotBlank()&&!sending,onClick={
-    val text=draft;draft="";sending=true
+    val text=draft;draft="";repo.clearDraft(chat.id);sending=true
     scope.launch{try{
      val sent=repo.sendText(chat.id,text)
      messages=(messages.filterNot{it.id==sent.id}+sent).sortedWith(compareBy<NativeMessage>{it.createdAt}.thenBy{it.id})
