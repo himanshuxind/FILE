@@ -68,6 +68,27 @@ class GushuxLocalStore(context: Context) : SQLiteOpenHelper(
         }
     }
 
+
+    fun saveConversation(accountId: String, id: String, title: String, avatarUrl: String?, lastMessage: String?, lastMessageAt: Long?, unread: Int, hidden: Boolean) {
+        writableDatabase.insertWithOnConflict("conversations", null, ContentValues().apply {
+            put("id", id); put("account_id", accountId); put("title", title)
+            put("avatar_url", avatarUrl); put("last_message", lastMessage)
+            if (lastMessageAt == null) putNull("last_message_at") else put("last_message_at", lastMessageAt)
+            put("unread_count", unread); put("is_hidden", if (hidden) 1 else 0)
+            put("updated_at", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    data class CachedConversation(val id: String, val title: String, val avatarUrl: String?, val lastMessage: String?, val lastMessageAt: Long?, val unread: Int, val hidden: Boolean)
+    fun conversations(accountId: String): List<CachedConversation> =
+        readableDatabase.rawQuery(
+            "SELECT id,title,avatar_url,last_message,last_message_at,unread_count,is_hidden FROM conversations WHERE account_id=? ORDER BY COALESCE(last_message_at,updated_at) DESC",
+            arrayOf(accountId)
+        ).use { c -> buildList { while (c.moveToNext()) add(CachedConversation(
+            c.getString(0), c.getString(1), c.getString(2), c.getString(3),
+            if (c.isNull(4)) null else c.getLong(4), c.getInt(5), c.getInt(6) != 0
+        )) } }
+
     fun saveDraft(conversationId: String, body: String) {
         writableDatabase.insertWithOnConflict("drafts", null, ContentValues().apply {
             put("conversation_id", conversationId); put("body", body)
