@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 data class NativeMessage(
     val id: String, val conversationId: String, val senderId: String,
     val body: String?, val createdAt: Long, val deliveryState: String,
-    val replyToId: String? = null, val deleted: Boolean = false
+    val replyToId: String? = null, val deleted: Boolean = false, val seenAt: String? = null
 )
 
 data class PendingTextMessage(
@@ -30,7 +30,7 @@ class GushuxLocalStore(context: Context) : SQLiteOpenHelper(
             id TEXT PRIMARY KEY NOT NULL, account_id TEXT NOT NULL DEFAULT '',
             conversation_id TEXT NOT NULL, sender_id TEXT NOT NULL, body TEXT,
             kind TEXT NOT NULL DEFAULT 'text', media_uri TEXT, created_at INTEGER NOT NULL,
-            delivery_state TEXT NOT NULL DEFAULT 'sent', reply_to_id TEXT,
+            delivery_state TEXT NOT NULL DEFAULT 'sent', reply_to_id TEXT, seen_at TEXT,
             is_deleted INTEGER NOT NULL DEFAULT 0,
             FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE)""")
         db.execSQL("CREATE INDEX idx_messages_conversation_time ON messages(account_id, conversation_id, created_at, id)")
@@ -55,6 +55,7 @@ class GushuxLocalStore(context: Context) : SQLiteOpenHelper(
         if (oldVersion < 2) db.execSQL("""CREATE TABLE IF NOT EXISTS cached_files (
             uri TEXT PRIMARY KEY NOT NULL, mime_type TEXT, display_name TEXT,
             cached_path TEXT, downloaded_at INTEGER NOT NULL)""")
+        if (oldVersion < 4) db.execSQL("ALTER TABLE messages ADD COLUMN seen_at TEXT")
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE conversations ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE messages ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
@@ -124,20 +125,34 @@ class GushuxLocalStore(context: Context) : SQLiteOpenHelper(
         put("id", m.id); put("account_id", accountId); put("conversation_id", m.conversationId)
         put("sender_id", m.senderId); put("body", m.body); put("kind", "text")
         put("created_at", m.createdAt); put("delivery_state", m.deliveryState)
-        put("reply_to_id", m.replyToId); put("is_deleted", if (m.deleted) 1 else 0)
+        put("reply_to_id", m.replyToId); put("seen_at", m.seenAt); put("is_deleted", if (m.deleted) 1 else 0)
     }
 
     fun messages(accountId: String, conversationId: String): List<NativeMessage> =
         readableDatabase.rawQuery(
-            """SELECT id, conversation_id, sender_id, body, created_at, delivery_state, reply_to_id, is_deleted
+            """SELECT id, conversation_id, sender_id, body, created_at, delivery_state, reply_to_id, is_deleted, seen_at
                FROM messages WHERE account_id=? AND conversation_id=? AND is_deleted=0
                ORDER BY created_at ASC, id ASC""", arrayOf(accountId, conversationId)
         ).use { c ->
             buildList { while (c.moveToNext()) add(NativeMessage(
                 c.getString(0), c.getString(1), c.getString(2), c.getString(3),
-                c.getLong(4), c.getString(5), c.getString(6), c.getInt(7) != 0
+                c.getLong(4), c.getString(5), c.getString(6), c.getInt(7) != 0, c.getString(8)
             )) }
         }
+
+    fun markSeen(accountId: String, ids: List<String>, seenAt: String) {
+        if (ids.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            ids.chunked(80).forEach { chunk ->
+                val marks = chunk.joinToString(",") { "?" }
+                val args = arrayOf(seenAt, accountId, *chunk.toTypedArray())
+                db.execSQL("UPDATE messages SET seen_at=? WHERE account_id=? AND id IN (" + marks + ")", args)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
 
     fun pendingMessages(accountId: String): List<PendingTextMessage> =
         readableDatabase.rawQuery(
@@ -192,6 +207,6 @@ class GushuxLocalStore(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "gushux_native.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
     }
 }
