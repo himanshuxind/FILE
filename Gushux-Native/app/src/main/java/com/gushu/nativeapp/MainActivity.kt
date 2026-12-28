@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +35,10 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -174,6 +179,10 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  var sending by remember{mutableStateOf(false)}
  var loadingOlder by remember{mutableStateOf(false)}
  var hasMoreOlder by remember{mutableStateOf(true)}
+ var historyInitialized by remember{mutableStateOf(false)}
+ var unreadBoundaryId by remember(chat.id){mutableStateOf<String?>(null)}
+ var isAtBottom by remember{mutableStateOf(true)}
+ var initialScrollDone by remember{mutableStateOf(false)}
  var error by remember{mutableStateOf<String?>(null)}
  val scope=rememberCoroutineScope()
  val context=LocalContext.current
@@ -185,6 +194,12 @@ private enum class Page{Auth,Inbox,Chat,Settings}
   // Do not re-download an existing chat history every time the user opens it.
   if(local.isEmpty()) try{val firstPage=withContext(Dispatchers.IO){repo.loadLatestMessages(chat.id)};messages=repo.cachedMessages(chat.id);hasMoreOlder=firstPage.size>=100;error=null}
   catch(t:Throwable){error=t.message?: "Offline · showing saved messages"}
+  historyInitialized=true
+  unreadBoundaryId=messages.firstOrNull{it.senderId!=userId && it.seenAt==null}?.id
+  if(messages.isNotEmpty()) {
+   val visibleIncoming=messages.filter{it.senderId!=userId && it.seenAt==null}.map{it.id}
+   if(visibleIncoming.isNotEmpty()) runCatching { withContext(Dispatchers.IO){repo.markMessagesSeen(chat.id,visibleIncoming)}; messages=repo.cachedMessages(chat.id) }
+  }
   // Foreground near-live sync. Supabase Realtime websocket subscriptions are not wired yet;
   // this cursor-based poll is a safe fallback and never re-downloads full history.
   while(true){
@@ -200,12 +215,17 @@ private enum class Page{Auth,Inbox,Chat,Settings}
   delay(350)
   withContext(Dispatchers.IO) { repo.saveDraft(chat.id, draft) }
  }
- LaunchedEffect(messages.size) {
-  if(messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+ LaunchedEffect(messages.isNotEmpty()) {
+  if(messages.isNotEmpty() && !initialScrollDone) { listState.scrollToItem(messages.lastIndex); initialScrollDone=true }
+ }
+ LaunchedEffect(listState) {
+  snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index to listState.layoutInfo.totalItemsCount }.collect { (lastVisible,total) ->
+   isAtBottom = total==0 || (lastVisible!=null && lastVisible>=total-2)
+  }
  }
  LaunchedEffect(chat.id, listState) {
   snapshotFlow { listState.firstVisibleItemIndex }.collect { firstVisible ->
-   if (firstVisible <= 1 && messages.isNotEmpty() && hasMoreOlder && !loadingOlder) {
+   if (historyInitialized && firstVisible <= 1 && messages.isNotEmpty() && hasMoreOlder && !loadingOlder) {
     val oldest = messages.first().createdAt
     loadingOlder = true
     try {
@@ -222,6 +242,12 @@ private enum class Page{Auth,Inbox,Chat,Settings}
    }
   }
  }
+ var lastMessageId by remember(chat.id){mutableStateOf<String?>(null)}
+ LaunchedEffect(messages.lastOrNull()?.id) {
+  val latestId=messages.lastOrNull()?.id
+  if(latestId!=null && lastMessageId!=null && latestId!=lastMessageId && isAtBottom) listState.animateScrollToItem(messages.lastIndex)
+  if(latestId!=null) lastMessageId=latestId
+ }
  Column(Modifier.fillMaxSize().background(Ink)){
   Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")}
@@ -237,15 +263,27 @@ private enum class Page{Auth,Inbox,Chat,Settings}
   if(loadingOlder) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Gold,trackColor=Panel2)
   if(error!=null)Text("Offline cache · $error",color=Muted,fontSize=10.sp,modifier=Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp))
   if(messages.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Outlined.Lock,null,tint=Gold,modifier=Modifier.size(26.dp));Text("Your conversation stays private",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=9.dp));Text("Send the first message.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}}
-  else LazyColumn(state=listState,modifier=Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp)){items(messages,key={it.id}){m->
-   val mine=m.senderId==userId
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start){
-    Column(Modifier.widthIn(max=300.dp).padding(vertical=4.dp).clip(RoundedCornerShape(17.dp)).background(if(mine)Color(0xFF24201A)else Panel2).border(1.dp,if(mine)Gold.copy(.18f)else Color.White.copy(.06f),RoundedCornerShape(17.dp)).padding(horizontal=13.dp,vertical=9.dp)){
-     Text(m.body.orEmpty(),fontSize=14.sp,color=Color.White)
-     Row(Modifier.align(Alignment.End),verticalAlignment=Alignment.CenterVertically){Text(formatNativeTime(m.createdAt),fontSize=9.sp,color=Muted);if(mine)Text(if(m.deliveryState=="sending")" · Sending" else " · Sent",fontSize=9.sp,color=if(m.deliveryState=="sending")Muted else Gold)}
+  else Box(Modifier.weight(1f).fillMaxWidth()) {
+   LazyColumn(state=listState,modifier=Modifier.fillMaxSize().padding(horizontal=12.dp)) {
+    itemsIndexed(messages,key={_,m->m.id}){index,m->
+     val previous=messages.getOrNull(index-1)
+     if(previous==null || !sameNativeDay(previous.createdAt,m.createdAt)) Box(Modifier.fillMaxWidth().padding(vertical=13.dp),contentAlignment=Alignment.Center) {
+      Text(nativeDayLabel(m.createdAt),modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Panel2).border(1.dp,Color.White.copy(.07f),RoundedCornerShape(20.dp)).padding(horizontal=12.dp,vertical=6.dp),fontSize=10.sp,color=Muted)
+     }
+     if(unreadBoundaryId==m.id) Box(Modifier.fillMaxWidth().padding(vertical=9.dp),contentAlignment=Alignment.Center) {
+      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){HorizontalDivider(Modifier.weight(1f),color=Violet.copy(.55f));Text("  UNREAD MESSAGES  ",fontSize=9.sp,color=Violet,fontWeight=FontWeight.SemiBold);HorizontalDivider(Modifier.weight(1f),color=Violet.copy(.55f))}
+     }
+     val mine=m.senderId==userId
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start){
+      Column(Modifier.widthIn(max=300.dp).padding(vertical=4.dp).clip(RoundedCornerShape(17.dp)).background(if(mine)Color(0xFF24201A)else Panel2).border(1.dp,if(mine)Gold.copy(.18f)else Color.White.copy(.06f),RoundedCornerShape(17.dp)).padding(horizontal=13.dp,vertical=9.dp)){
+       Text(m.body.orEmpty(),fontSize=14.sp,color=Color.White)
+       Row(Modifier.align(Alignment.End),verticalAlignment=Alignment.CenterVertically){Text(formatNativeTime(m.createdAt),fontSize=9.sp,color=Muted);if(mine)Text(if(m.deliveryState=="sending")" · Sending" else if(m.seenAt!=null)" · Seen" else " · Sent",fontSize=9.sp,color=if(m.deliveryState=="sending")Muted else if(m.seenAt!=null)Violet else Gold)}
+      }
+     }
     }
    }
-  }}
+   if(!isAtBottom && messages.isNotEmpty()) FloatingActionButton(onClick={scope.launch{listState.animateScrollToItem(messages.lastIndex)}},modifier=Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp),containerColor=Gold,contentColor=Ink) { Icon(Icons.Rounded.ArrowDown,"Move to latest messages") }
+  }
   Row(Modifier.fillMaxWidth().padding(11.dp).clip(RoundedCornerShape(21.dp)).background(Panel2).padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick={}){Icon(Icons.Outlined.Add,"Attach",tint=Muted)}
    TextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text("Message...",color=Muted,fontSize=13.sp)},maxLines=4,colors=TextFieldDefaults.colors(focusedContainerColor=Color.Transparent,unfocusedContainerColor=Color.Transparent,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
@@ -263,6 +301,12 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  }
 }
 private fun formatNativeTime(epoch:Long):String=SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date(epoch))
+private fun sameNativeDay(a:Long,b:Long):Boolean = Instant.ofEpochMilli(a).atZone(ZoneId.systemDefault()).toLocalDate()==Instant.ofEpochMilli(b).atZone(ZoneId.systemDefault()).toLocalDate()
+private fun nativeDayLabel(epoch:Long):String {
+ val date=Instant.ofEpochMilli(epoch).atZone(ZoneId.systemDefault()).toLocalDate()
+ val today=LocalDate.now(ZoneId.systemDefault())
+ return when(date){today->"TODAY";today.minusDays(1)->"YESTERDAY";else->date.format(DateTimeFormatter.ofPattern("d MMMM yyyy",Locale.getDefault())).uppercase(Locale.getDefault())}
+}
 @Composable private fun SettingsScreen(dark:Boolean,toggle:()->Unit,signOut:()->Unit,back:()->Unit){
  Column(Modifier.fillMaxSize().background(Ink)){Row(Modifier.fillMaxWidth().height(62.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=back){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")};Text("Settings",fontSize=20.sp,fontWeight=FontWeight.SemiBold)};HorizontalDivider(color=Color.White.copy(.07f));SettingRow("Appearance","Switch app theme",Icons.Outlined.DarkMode,toggle,if(dark)"Dark" else "Light");SettingRow("Privacy & security","PIN, hidden chats and privacy controls",Icons.Outlined.Shield,{});SettingRow("Profile","Username, display name and avatar",Icons.Outlined.Person,{});SettingRow("Notifications","Push and message alerts",Icons.Outlined.Notifications,{});SettingRow("Sign out","Sign out of this device",Icons.Outlined.Logout,signOut)}
 }
