@@ -23,6 +23,8 @@ import kotlinx.coroutines.launch
 import com.gushu.nativeapp.data.SupabaseAuthRepository
 import com.gushu.nativeapp.data.NativeChatRepository
 import com.gushu.nativeapp.data.NativeMessage
+import com.gushu.nativeapp.data.GushuxSyncWorker
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -50,6 +52,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  val context=LocalContext.current
  val auth=remember{SupabaseAuthRepository(context)}
  val repo=remember{NativeChatRepository(context)}
+ LaunchedEffect(Unit){ if(auth.currentSession()!=null) GushuxSyncWorker.schedule(context) }
  var page by remember{mutableStateOf(if(auth.currentSession()!=null)Page.Inbox else Page.Auth)}
  var chosen by remember{mutableStateOf<NativeChatRepository.ConversationSummary?>(null)}
  var dark by remember{mutableStateOf(true)}
@@ -150,12 +153,23 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  var sending by remember{mutableStateOf(false)}
  var error by remember{mutableStateOf<String?>(null)}
  val scope=rememberCoroutineScope()
+ val context=LocalContext.current
  LaunchedEffect(chat.id){
   val local=repo.cachedMessages(chat.id)
   messages=local
   // Do not re-download an existing chat history every time the user opens it.
   if(local.isEmpty()) try{withContext(Dispatchers.IO){repo.loadLatestMessages(chat.id)};messages=repo.cachedMessages(chat.id);error=null}
   catch(t:Throwable){error=t.message?: "Offline · showing saved messages"}
+  // Foreground near-live sync. Supabase Realtime websocket subscriptions are not wired yet;
+  // this cursor-based poll is a safe fallback and never re-downloads full history.
+  while(true){
+   delay(5000)
+   try{
+    withContext(Dispatchers.IO){repo.syncIncremental(chat.id)}
+    messages=repo.cachedMessages(chat.id)
+    error=null
+   }catch(t:Throwable){error=t.message?: "Sync paused"}
+  }
  }
  Column(Modifier.fillMaxSize().background(Ink)){
   Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
@@ -185,7 +199,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
     scope.launch{try{
      val sent=repo.sendText(chat.id,text)
      messages=(messages.filterNot{it.id==sent.id}+sent).sortedWith(compareBy<NativeMessage>{it.createdAt}.thenBy{it.id})
-     launch{withContext(Dispatchers.IO){repo.flushOutbox()};messages=repo.cachedMessages(chat.id)}
+     launch{withContext(Dispatchers.IO){repo.flushOutbox()};GushuxSyncWorker.enqueueImmediate(context);messages=repo.cachedMessages(chat.id)}
      error=null
     }catch(t:Throwable){draft=text;error=t.message?: "Could not save message"}
     finally{sending=false}}
