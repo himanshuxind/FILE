@@ -94,6 +94,28 @@ class NativeChatRepository(context: Context) {
         parsed
     }
 
+    /** Fetch the next older page without re-downloading messages already cached. */
+    suspend fun loadOlderMessages(
+        conversationId: String,
+        beforeCreatedAt: Long,
+        pageSize: Int = 100
+    ): List<NativeMessage> = withContext(Dispatchers.IO) {
+        require(pageSize in 1..300)
+        val account = auth.currentSession()?.userId ?: error("Sign in required.")
+        val before = enc(Instant.ofEpochMilli(beforeCreatedAt).toString())
+        val q = messageQuery(
+            conversationId,
+            extraFilter = "&created_at=lt.$before",
+            limit = pageSize,
+            order = "created_at.desc,id.desc"
+        )
+        val (status, raw) = request(q)
+        if (status !in 200..299) error("Could not load older messages ($status): ${errorText(raw)}")
+        val parsed = parseMessages(raw).asReversed()
+        parsed.forEach { cache.upsertMessage(account, it) }
+        parsed
+    }
+
     /**
      * Incremental catch-up from the last durable cursor. Inclusive timestamp avoids missing
      * messages sharing a timestamp; stable IDs make repeated polling idempotent.
