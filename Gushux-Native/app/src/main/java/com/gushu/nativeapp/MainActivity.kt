@@ -150,7 +150,13 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  var sending by remember{mutableStateOf(false)}
  var error by remember{mutableStateOf<String?>(null)}
  val scope=rememberCoroutineScope()
- LaunchedEffect(chat.id){try{withContext(Dispatchers.IO){repo.loadLatestMessages(chat.id)};messages=repo.cachedMessages(chat.id);error=null}catch(t:Throwable){error=t.message?: "Offline · showing saved messages"}}
+ LaunchedEffect(chat.id){
+  val local=repo.cachedMessages(chat.id)
+  messages=local
+  // Do not re-download an existing chat history every time the user opens it.
+  if(local.isEmpty()) try{withContext(Dispatchers.IO){repo.loadLatestMessages(chat.id)};messages=repo.cachedMessages(chat.id);error=null}
+  catch(t:Throwable){error=t.message?: "Offline · showing saved messages"}
+ }
  Column(Modifier.fillMaxSize().background(Ink)){
   Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")}
