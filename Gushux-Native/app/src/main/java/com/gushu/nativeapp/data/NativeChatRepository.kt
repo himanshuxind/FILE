@@ -91,7 +91,7 @@ class NativeChatRepository(context: Context) {
             val q = "messages?select=id,conversation_id,sender_id,content,created_at,reply_to,deleted_for_all,deleted_for_everyone_at,expires_at" +
                 "&conversation_id=eq.${enc(conversationId)}&deleted_for_all=eq.false&deleted_for_everyone_at=is.null" +
                 "&or=(expires_at.is.null,expires_at.gt.${enc(Instant.now().toString())})" +
-                "&order=created_at.asc,id.asc&limit=$pageSize"
+                "&order=created_at.desc,id.desc&limit=$pageSize"
             val (status, raw) = request(q)
             if (status !in 200..299) error("Could not load messages ($status): ${errorText(raw)}")
             val rows = JSONArray(raw)
@@ -105,6 +105,7 @@ class NativeChatRepository(context: Context) {
                     row.optString("reply_to").takeUnless { it == "null" }, false
                 )
             }
+            parsed.reverse()
             parsed.forEach { cache.upsertMessage(account, it) }
             parsed.lastOrNull()?.let { cache.saveSyncCursor(account, conversationId, Instant.ofEpochMilli(it.createdAt).toString(), it.id) }
             parsed
