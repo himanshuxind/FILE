@@ -1,22 +1,24 @@
 # Supabase configuration
 
-The native app is intended to use the **same Supabase project and existing database** as the Gushux website.
+The native app uses the same Supabase project and database as the Gushux website.
 
-## Fill the placeholders
+## Client configuration
 
-Open:
+The existing project URL and Supabase publishable key are configured in:
 
 `app/src/main/java/com/gushu/nativeapp/data/SupabaseConfig.kt`
 
-Replace:
+The publishable key is intended for client applications. All database access must still be protected by correct Row Level Security (RLS) policies. Never place a `service_role` key or any server secret in the APK.
 
-- `https://YOUR_PROJECT_REF.supabase.co` with the existing project's Project URL.
-- `YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY` with the project's publishable key (or legacy anon key).
+## Implemented in this stage
 
-Do not use the `service_role` key in an Android application. Anything embedded in an APK can be extracted.
+- Native email/password sign-in calls Supabase Auth.
+- Native email/password sign-up calls Supabase Auth.
+- Access and refresh tokens are stored using AndroidX encrypted shared preferences.
+- Network calls run off the main thread.
+- Username-based sign-in is not implemented: the website resolves usernames to emails through a server-only admin function. The Android client must not reproduce that privileged lookup with an embedded secret.
+- If email confirmation is enabled in the Supabase project, a newly registered user must confirm their email and then sign in.
 
-No database migration is required just to configure the project. The native client must continue to respect the existing Supabase Row Level Security policies.
+## Still pending
 
-## Current implementation status
-
-This file only establishes the configuration seam. Authentication, queries, realtime subscriptions, media storage, push delivery, and offline synchronization still need to be implemented and tested against the existing schema. A configured URL/key does not mean those features are already working.
+Live conversation queries, message history and sending, realtime subscriptions, refresh-token rotation, sign-out/revocation, media storage, push delivery, and offline synchronization are not yet connected. A successful authentication request does not mean chat features are complete.
