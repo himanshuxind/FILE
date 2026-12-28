@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import com.gushu.nativeapp.data.SupabaseAuthRepository
@@ -171,6 +172,8 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  var messages by remember(chat.id){mutableStateOf(repo.cachedMessages(chat.id))}
  var draft by remember(chat.id){mutableStateOf("")}
  var sending by remember{mutableStateOf(false)}
+ var loadingOlder by remember{mutableStateOf(false)}
+ var hasMoreOlder by remember{mutableStateOf(true)}
  var error by remember{mutableStateOf<String?>(null)}
  val scope=rememberCoroutineScope()
  val context=LocalContext.current
@@ -180,7 +183,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
   val local=repo.cachedMessages(chat.id)
   messages=local
   // Do not re-download an existing chat history every time the user opens it.
-  if(local.isEmpty()) try{withContext(Dispatchers.IO){repo.loadLatestMessages(chat.id)};messages=repo.cachedMessages(chat.id);error=null}
+  if(local.isEmpty()) try{val firstPage=withContext(Dispatchers.IO){repo.loadLatestMessages(chat.id)};messages=repo.cachedMessages(chat.id);hasMoreOlder=firstPage.size>=100;error=null}
   catch(t:Throwable){error=t.message?: "Offline · showing saved messages"}
   // Foreground near-live sync. Supabase Realtime websocket subscriptions are not wired yet;
   // this cursor-based poll is a safe fallback and never re-downloads full history.
@@ -200,6 +203,25 @@ private enum class Page{Auth,Inbox,Chat,Settings}
  LaunchedEffect(messages.size) {
   if(messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
  }
+ LaunchedEffect(chat.id, listState) {
+  snapshotFlow { listState.firstVisibleItemIndex }.collect { firstVisible ->
+   if (firstVisible <= 1 && messages.isNotEmpty() && hasMoreOlder && !loadingOlder) {
+    val oldest = messages.first().createdAt
+    loadingOlder = true
+    try {
+     val older = withContext(Dispatchers.IO) { repo.loadOlderMessages(chat.id, oldest, 100) }
+     val updated = repo.cachedMessages(chat.id)
+     val added = (updated.size - messages.size).coerceAtLeast(0)
+     messages = updated
+     hasMoreOlder = older.size >= 100
+     if (added > 0) listState.scrollToItem(firstVisible + added)
+    } catch (t: Throwable) {
+     error = t.message ?: "Could not load older messages"
+     hasMoreOlder = false
+    } finally { loadingOlder = false }
+   }
+  }
+ }
  Column(Modifier.fillMaxSize().background(Ink)){
   Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Rounded.ArrowBack,"Back")}
@@ -212,6 +234,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
    IconButton(onClick={}){Icon(Icons.Outlined.MoreVert,"More",tint=Muted)}
   }
   HorizontalDivider(color=Color.White.copy(.07f))
+  if(loadingOlder) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Gold,trackColor=Panel2)
   if(error!=null)Text("Offline cache · $error",color=Muted,fontSize=10.sp,modifier=Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp))
   if(messages.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Outlined.Lock,null,tint=Gold,modifier=Modifier.size(26.dp));Text("Your conversation stays private",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=9.dp));Text("Send the first message.",color=Muted,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))}}
   else LazyColumn(state=listState,modifier=Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp)){items(messages,key={it.id}){m->
