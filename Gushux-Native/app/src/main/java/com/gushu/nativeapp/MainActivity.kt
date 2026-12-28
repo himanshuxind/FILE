@@ -292,7 +292,7 @@ private enum class Page{Auth,Inbox,Chat,Settings}
      }
     }
    }
-   if(!isAtBottom && messages.isNotEmpty()) FloatingActionButton(onClick={scope.launch{val last=listState.layoutInfo.totalItemsCount-1;if(last>=0)listState.animateScrollToItem(last)}},modifier=Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp),containerColor=Gold,contentColor=Ink) { Icon(Icons.Rounded.ArrowDown,"Move to latest messages") }
+   if(!isAtBottom && messages.isNotEmpty()) FloatingActionButton(onClick={scope.launch{val last=listState.layoutInfo.totalItemsCount-1;if(last>=0)listState.animateScrollToItem(last)}},modifier=Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp),containerColor=Gold,contentColor=Ink) { Icon(Icons.Rounded.KeyboardArrowDown,"Move to latest messages") }
   }
   Row(Modifier.fillMaxWidth().padding(11.dp).clip(RoundedCornerShape(21.dp)).background(Panel2).padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick={}){Icon(Icons.Outlined.Add,"Attach",tint=Muted)}
