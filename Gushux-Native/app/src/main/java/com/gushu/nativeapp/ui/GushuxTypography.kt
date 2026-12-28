@@ -24,7 +24,6 @@ object GushuxFonts {
 private val baseTypography = Typography()
 
 val GushuxTypography = Typography(
-    defaultFontFamily = GushuxFonts.Sans,
     displayLarge = baseTypography.displayLarge.copy(fontFamily = GushuxFonts.Display),
     displayMedium = baseTypography.displayMedium.copy(fontFamily = GushuxFonts.Display),
     displaySmall = baseTypography.displaySmall.copy(fontFamily = GushuxFonts.Display),
