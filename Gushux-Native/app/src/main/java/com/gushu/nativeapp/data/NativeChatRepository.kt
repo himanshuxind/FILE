@@ -43,6 +43,46 @@ class NativeChatRepository(context: Context) {
         } finally { conn.disconnect() }
     }
 
+
+    data class ConversationSummary(
+        val id: String, val title: String, val avatarUrl: String?,
+        val lastMessage: String?, val lastMessageAt: Long?, val unread: Int, val hidden: Boolean
+    )
+
+    /** The website's authenticated RPC applies participant visibility and per-user settings. */
+    suspend fun loadConversations(): List<ConversationSummary> = withContext(Dispatchers.IO) {
+        val account = auth.currentSession()?.userId ?: error("Sign in required.")
+        val (status, raw) = request("rpc/list_my_conversations", "POST", JSONObject())
+        if (status !in 200..299) error("Could not load conversations ($status): ${errorText(raw)}")
+        val rows = JSONArray(raw)
+        val result = ArrayList<ConversationSummary>(rows.length())
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val other = row.optJSONObject("other")
+            val last = row.optJSONObject("last")
+            val title = other?.optString("display_name").orEmpty()
+                .ifBlank { other?.optString("username").orEmpty() }
+                .ifBlank { "Conversation" }
+            val lastAt = row.optString("last_message_at").takeUnless { it.isBlank() || it == "null" }
+                ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+            val item = ConversationSummary(
+                row.getString("id"), title,
+                other?.optString("avatar_url")?.takeUnless { it.isBlank() || it == "null" },
+                last?.optString("content")?.takeUnless { it.isBlank() || it == "null" }
+                    ?: last?.optString("message_type")?.takeUnless { it == "text" || it == "null" }?.let { "Sent a $it" },
+                lastAt, row.optInt("unread", 0), row.optBoolean("hidden", false)
+            )
+            cache.saveConversation(account, item.id, item.title, item.avatarUrl, item.lastMessage, item.lastMessageAt, item.unread, item.hidden)
+            result += item
+        }
+        result
+    }
+
+    fun cachedConversations(): List<ConversationSummary> {
+        val account = auth.currentSession()?.userId ?: return emptyList()
+        return cache.conversations(account).map { ConversationSummary(it.id, it.title, it.avatarUrl, it.lastMessage, it.lastMessageAt, it.unread, it.hidden) }
+    }
+
     /** Loads one server page only when explicitly requested; all returned rows are persisted. */
     suspend fun loadLatestMessages(conversationId: String, pageSize: Int = 100): List<NativeMessage> =
         withContext(Dispatchers.IO) {
