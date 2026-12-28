@@ -46,9 +46,6 @@ private val Blue=Color(0xFF6F9DEB)
 
 class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{GushuxApp()}} }
 private enum class Page{Auth,Inbox,Chat,Settings}
-private data class ChatPreview(val name:String,val message:String,val time:String,val initial:String,val tint:Color,val unread:Int=0,val verified:Boolean=false)
-private val previews=listOf(ChatPreview("Gungun","You: okay, talk later ✨","12:42","G",Violet,2,true),ChatPreview("Alex Chen","Sent a photo","Yesterday","A",Blue,0,true),ChatPreview("Sophia Vane","That sounds good!","Mon","S",Color(0xFFB77D9C)))
-
 @Composable private fun GushuxApp(){
  val context=LocalContext.current
  val auth=remember{SupabaseAuthRepository(context)}
